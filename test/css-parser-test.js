@@ -352,6 +352,47 @@ describe('Parse css urls', function () {
 		parseCssUrls('.x { background: url(DATA:image/png;base64,AAA); }').should.eql([]);
 	});
 
+	describe('comments inside url()', function () {
+		it('should skip comments around quoted url', function () {
+			parseCssUrls('.a{background:url("a.png" /* c */)}').should.be.eql(['a.png']);
+			parseCssUrls('.a{background:url(/* c */ \'a.png\')}').should.be.eql(['a.png']);
+			parseCssUrls('.a{background:url(/* c *//* d */"a.png"/* e */ /* f */)}').should.be.eql(['a.png']);
+		});
+
+		it('should skip comments separated by whitespace from unquoted url', function () {
+			parseCssUrls('.a{background:url( /* c */ a.png)}').should.be.eql(['a.png']);
+			parseCssUrls('.a{background:url(/* c */a.png /* d */)}').should.be.eql(['a.png']);
+			parseCssUrls('.a{background:url(a.png\n/* d */\n)}').should.be.eql(['a.png']);
+		});
+
+		it('should keep /* inside unquoted url', function () {
+			parseCssUrls('.a{background:url(http://example.com/*/a.png)}').should.be.eql(['http://example.com/*/a.png']);
+		});
+
+		it('should not find url in url() with comment only', function () {
+			parseCssUrls('.a{background:url(/* a.png */)} .b{background:url(b.png)}').should.be.eql(['b.png']);
+		});
+	});
+
+	describe('newlines', function () {
+		it('should handle escaped CRLF as line continuation in string', function () {
+			parseCssUrls('.a{content:"x\\\r\ny";background:url(a.png)}\r\n.b{background:url(b.png)}')
+				.should.be.eql(['a.png', 'b.png']);
+			parseCssUrls('.a{content:"foo\\\r\nbar url(x.png)"} .b{background:url(b.png)}').should.be.eql(['b.png']);
+			parseCssUrls('.a{content:\'foo\\\r\nbar url(x.png)\'} .b{background:url(b.png)}').should.be.eql(['b.png']);
+		});
+
+		it('should end unterminated string at \\r and \\f', function () {
+			parseCssUrls('.a{content:"unterminated\r.b{background:url(b.png)}').should.be.eql(['b.png']);
+			parseCssUrls('.a{content:\'unterminated\f.b{background:url(b.png)}').should.be.eql(['b.png']);
+			parseCssUrls('.a{content:"unterminated\r\n.b{background:url(b.png)}').should.be.eql(['b.png']);
+		});
+
+		it('should not find quoted url with unescaped newline', function () {
+			parseCssUrls('.a{background:url("a\r.png")} .b{background:url(b.png)}').should.be.eql(['b.png']);
+		});
+	});
+
 	describe('performance', function () {
 		it('should not backtrack catastrophically on malicious input', function () {
 			var n = 100000;
@@ -379,11 +420,45 @@ describe('Parse css urls', function () {
 				'@import/**/@import*'.repeat(n) + ')',
 				'\\"' + '/**/@import'.repeat(n) + '@import)',
 				'*/' + '@import/*/**/url\u00e9'.repeat(n) + 'url(',
+				'url(' + '/**/'.repeat(n) + '"',
+				'url(' + '/**/ '.repeat(n) + '"',
+				'url(a ' + '/**/ '.repeat(n) + '"',
+				'url("a"' + '/**/'.repeat(n) + '"',
+				'url(/*)'.repeat(n),
+				'url(a /*)'.repeat(n),
+				'url("a"/*)'.repeat(n),
+				'url( /*\\)'.repeat(n),
+				'url(a .' + '/**/'.repeat(n) + '"',
+				'url( ' + '\\"/*'.repeat(n) + '\r\n',
+				'url(a \\\r' + '/*url@import'.repeat(n) + '\\\r\nurl(a ',
+				'url( ' + 'x.css/*\\\r\n'.repeat(n) + '\'',
+				'url(' + 'a\\\r\n'.repeat(n) + '"',
+				'url("' + '\\\r\n'.repeat(n),
+				'"' + '\\\r'.repeat(n) + '\n',
 				Array.from({length: n}, function (_, i) { return 'url(' + i + '.png)'; }).join(' ')
 			];
 			var start = Date.now();
 			inputs.forEach(function (input) { parseCssUrls(input); });
 			(Date.now() - start).should.be.below(1000);
+		});
+
+		it('should not overflow regexp stack on very long tokens', function () {
+			var long = 'A'.repeat(10000000);
+			var rest = ' .b{background:url(b.png)}';
+			var inputs = [
+				'.a{src:url(data:font/woff2;base64,' + long + ')}',
+				'.a{src:url("data:font/woff2;base64,' + long + '")}',
+				'.a{src:url(\'data:font/woff2;base64,' + long + '\')}',
+				'.a{content:"' + long + '"}',
+				'.a{content:"' + long + '\n',
+				long,
+				'@import' + ' '.repeat(10000000) + '"b.png";',
+				'@import' + ' '.repeat(10000000) + 'b.png;',
+				'.a{src:url(a"' + long + ')}'
+			];
+			inputs.forEach(function (input) {
+				parseCssUrls(input + rest).should.be.eql(['b.png']);
+			});
 		});
 	});
 });
