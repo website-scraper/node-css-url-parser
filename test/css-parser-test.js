@@ -243,4 +243,77 @@ describe('Parse css urls', function(){
 			urls.should.have.length(0);
 		})
 	});
+
+	describe('@import edge cases', function() {
+		it('should find quoted import at the end of input', function() {
+			parseCssUrls('@import "a.css"').should.eql(['a.css']);
+			parseCssUrls('@import \'b.css\'').should.eql(['b.css']);
+		});
+
+		it('should find unquoted import at the end of input', function() {
+			parseCssUrls('@import a.css').should.eql(['a.css']);
+		});
+
+		it('should find quoted import without whitespace after @import', function() {
+			parseCssUrls('@import"a.css";').should.eql(['a.css']);
+		});
+
+		it('should not include trailing characters after quoted import', function() {
+			parseCssUrls('@import "a.css"screen;').should.eql(['a.css']);
+		});
+	});
+
+	describe('url() edge cases', function() {
+		it('should ignore functions whose name only ends with url', function() {
+			parseCssUrls('.x { mask: my-url(a.png); b: myurl(b.png); }').should.eql([]);
+		});
+
+		it('should keep escaped parentheses in unquoted url', function() {
+			parseCssUrls('.x { background: url(a\\).png); }').should.eql(['a\\).png']);
+		});
+
+		it('should keep escaped quotes in quoted url', function() {
+			parseCssUrls('.x { background: url("a\\"b.png"); }').should.eql(['a\\"b.png']);
+		});
+
+		it('should not return url with unclosed quote', function() {
+			parseCssUrls('.a { background: url("a.png); } .b { background: url(b.png); }').should.eql(['b.png']);
+		});
+
+		it('should find multiple urls on one line', function() {
+			parseCssUrls('.x { background: url(a.png), url("b.png"); }').should.eql(['a.png', 'b.png']);
+		});
+	});
+
+	describe('comment-like sequences in strings', function() {
+		it('should not treat /* */ inside url string as comment', function() {
+			parseCssUrls('.x { background: url("x/*y*/z.png"); }').should.eql(['x/*y*/z.png']);
+		});
+
+		it('should not start comment from /* inside string', function() {
+			var text = '.a { content: "/*"; } .b { background: url(keep.png); } /* c */';
+			parseCssUrls(text).should.eql(['keep.png']);
+		});
+	});
+
+	it('should ignore data uri regardless of case', function() {
+		parseCssUrls('.x { background: url(DATA:image/png;base64,AAA); }').should.eql([]);
+	});
+
+	describe('performance', function() {
+		it('should not backtrack catastrophically on malicious input', function() {
+			var n = 100000;
+			var inputs = [
+				'url(' + ' '.repeat(n),
+				'url('.repeat(n),
+				'url("' + 'a'.repeat(n),
+				'url(' + 'a '.repeat(n),
+				'@import ' + ' '.repeat(n),
+				'/*' + ' '.repeat(n)
+			];
+			var start = Date.now();
+			inputs.forEach(function(input) { parseCssUrls(input); });
+			(Date.now() - start).should.be.below(1000);
+		});
+	});
 });
