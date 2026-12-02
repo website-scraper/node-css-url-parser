@@ -33,3 +33,9 @@ rules:
   keyword-spacing: "error"
   space-before-blocks: "error"
   no-console: "error"
+overrides:
+  - files: ["test/**/*.js"]
+    env:
+      mocha: true
+    rules:
+      func-names: "off"
