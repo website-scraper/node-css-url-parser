@@ -376,6 +376,9 @@ describe('Parse css urls', function () {
 				'\''.repeat(n),
 				'url(' + '"\''.repeat(n),
 				'url(")'.repeat(n) + 'url(\')'.repeat(n),
+				'@import/**/@import*'.repeat(n) + ')',
+				'\\"' + '/**/@import'.repeat(n) + '@import)',
+				'*/' + '@import/*/**/url\u00e9'.repeat(n) + 'url(',
 				Array.from({length: n}, function (_, i) { return 'url(' + i + '.png)'; }).join(' ')
 			];
 			var start = Date.now();
