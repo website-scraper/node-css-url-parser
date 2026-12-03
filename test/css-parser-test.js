@@ -369,6 +369,11 @@ describe('Parse css urls', function () {
 			parseCssUrls('.a{background:url(http://example.com/*/a.png)}').should.be.eql(['http://example.com/*/a.png']);
 		});
 
+		it('should skip comments with closing parenthesis', function () {
+			parseCssUrls('.a{background:url("a.png" /* ) */)}').should.be.eql(['a.png']);
+			parseCssUrls('.a{background:url(/* (c) */ "a.png")}').should.be.eql(['a.png']);
+		});
+
 		it('should not find url in url() with comment only', function () {
 			parseCssUrls('.a{background:url(/* a.png */)} .b{background:url(b.png)}').should.be.eql(['b.png']);
 		});
@@ -393,10 +398,36 @@ describe('Parse css urls', function () {
 		});
 	});
 
+	describe('at-rules with url() which is not a resource', function () {
+		it('should not find url in @namespace', function () {
+			parseCssUrls('@namespace url(http://www.w3.org/1999/xhtml);').should.be.eql([]);
+			parseCssUrls('@NAMESPACE svg url("http://www.w3.org/2000/svg"); .a{background:url(a.png)}').should.be.eql(['a.png']);
+			parseCssUrls('@namespace "http://www.w3.org/1999/xhtml;url(x.png)"; .a{background:url(a.png)}').should.be.eql(['a.png']);
+		});
+
+		it('should not find url in @document prelude, but find urls in its rules', function () {
+			parseCssUrls('@document url(http://example.com/), url-prefix("http://example.com/a") { .a{background:url(a.png)} }')
+				.should.be.eql(['a.png']);
+			parseCssUrls('@-moz-document url(http://example.com/) { .a{background:url(a.png)} }').should.be.eql(['a.png']);
+		});
+
+		it('should find urls in at-rules with similar names', function () {
+			parseCssUrls('@namespaces url(a.png);').should.be.eql(['a.png']);
+		});
+	});
+
+	describe('input type', function () {
+		it('should throw TypeError if text is not a string', function () {
+			[undefined, null, 42, {}, Buffer.from('url(a.png)')].forEach(function (text) {
+				(function () { parseCssUrls(text); }).should.throw(TypeError);
+			});
+		});
+	});
+
 	describe('performance', function () {
-		it('should not backtrack catastrophically on malicious input', function () {
-			var n = 100000;
-			var inputs = [
+		// Inputs which made some version of the regexp polynomial, built from n repetitions
+		function buildInputs (n) {
+			return [
 				'url(' + ' '.repeat(n),
 				'url('.repeat(n),
 				'url("' + 'a'.repeat(n),
@@ -435,11 +466,43 @@ describe('Parse css urls', function () {
 				'url(' + 'a\\\r\n'.repeat(n) + '"',
 				'url("' + '\\\r\n'.repeat(n),
 				'"' + '\\\r'.repeat(n) + '\n',
+				'url(/* ) */'.repeat(n),
+				'url("a"/*)'.repeat(n) + '*',
+				'@namespace"'.repeat(n),
+				'@document ' + '\\"'.repeat(n),
+				'@document \'\\"a'.repeat(n) + '\'',
+				'\\"@namespace\\\r\n@'.repeat(n) + '/',
+				'@namespace\';@document"{'.repeat(n),
+				'@namespace ' + '"a" '.repeat(n) + '\'',
 				Array.from({length: n}, function (_, i) { return 'url(' + i + '.png)'; }).join(' ')
 			];
-			var start = Date.now();
-			inputs.forEach(function (input) { parseCssUrls(input); });
-			(Date.now() - start).should.be.below(1000);
+		}
+
+		// Best of several runs, in milliseconds
+		function measure (input) {
+			var best = Infinity;
+			var i, start;
+			for (i = 0; i < 3; i++) {
+				start = process.hrtime.bigint();
+				parseCssUrls(input);
+				best = Math.min(best, Number(process.hrtime.bigint() - start) / 1e6);
+			}
+			return best;
+		}
+
+		it('should not backtrack catastrophically on malicious input', function () {
+			// Time is compared between two sizes instead of a fixed limit, so the result does not depend on the speed
+			// of the machine: for 4 times bigger input linear scan takes 4 times longer, quadratic one - 16 times
+			this.timeout(60000);
+			// Sizes are small enough for a quadratic scan to finish and fail the assertion instead of hanging
+			var small = buildInputs(5000);
+			var big = buildInputs(20000);
+
+			small.forEach(function (input, i) {
+				var smallTime = measure(input);
+				var bigTime = measure(big[i]);
+				bigTime.should.be.below(smallTime * 8 + 10, 'input #' + i + ' ' + JSON.stringify(input.slice(0, 40)));
+			});
 		});
 
 		it('should not overflow regexp stack on very long tokens', function () {
