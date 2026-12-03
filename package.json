@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "test": "c8 --all --reporter=text --reporter=lcov mocha --recursive",
-    "eslint": "eslint lib/** index.js"
+    "eslint": "eslint lib test index.js"
   },
   "keywords": [
     "parser",
